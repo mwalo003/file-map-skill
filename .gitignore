@@ -1,0 +1,5 @@
+# A real map lists private file names. Never commit one.
+FILE MAP.md
+lists/
+file-map.config.json
+node_modules/
