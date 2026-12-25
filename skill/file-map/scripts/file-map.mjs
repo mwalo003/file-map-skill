@@ -8,7 +8,7 @@
 //   node file-map.mjs schedule   [--out <folder>] [--at 13:00] [--task-name <name>]
 //   node file-map.mjs unschedule [--task-name <name>]
 import fs from 'node:fs/promises';
-import { existsSync } from 'node:fs';
+import { existsSync, realpathSync } from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import { fileURLToPath } from 'node:url';
@@ -51,6 +51,8 @@ const TASK = opt['task-name'] || 'File map refresh';
 function fail(message) { console.error(message); process.exit(1); }
 function tilde(p) { return p === '~' || /^~[\\/]/.test(p) ? path.join(HOME, p.slice(1)) : p; }
 const norm = (p) => { const r = path.resolve(p); return WIN || process.platform === 'darwin' ? r.toLowerCase() : r; };
+// One folder can have two addresses (links, or /var and /private/var on a Mac), so compare the real one.
+const real = (p) => { try { return norm(realpathSync.native(p)); } catch { return norm(p); } };
 const matcher = (list) => {
   const res = (list || []).map((g) => new RegExp('^' + g.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*') + '$', 'i'));
   return (name) => res.some((r) => r.test(name));
@@ -92,6 +94,7 @@ async function loadConfig() {
 
 async function walk(root, cfg, otherRoots) {
   const files = [], counted = new Map(), unreadable = [];
+  const realRoot = real(root);
   let hidden = 0;
   const isCount = matcher(cfg.countOnly), isSkip = matcher(cfg.skip), isHidden = matcher(cfg.hide);
   const partial = Object.entries(cfg.listOnlyInside || {});
@@ -106,7 +109,7 @@ async function walk(root, cfg, otherRoots) {
       if (e.isSymbolicLink() || isSkip(e.name)) continue;
       const full = path.join(dir, e.name), r = rel ? rel + '/' + e.name : e.name;
       if (e.isDirectory()) {
-        if (otherRoots.has(norm(full))) continue; // listed as its own area
+        if (otherRoots.has(norm(path.join(realRoot, r)))) continue; // listed as its own area
         queue.push({ dir: full, rel: r, group: group || (isCount(e.name) ? r : null), secret: secret || isHidden(e.name) });
       } else if (e.isFile()) plain.push([full, r, secret || isHidden(e.name)]);
     }
@@ -153,7 +156,7 @@ async function scan() {
       a.row = `| ${existsSync(listFile) ? a.link : cell(a.name)} | \`${a.path}\` | not connected; list is from an earlier scan | | | |\n`;
       return;
     }
-    const others = new Set([OUT, ...areas.filter((b) => b !== a).map((b) => b.path)].map(norm));
+    const others = new Set([OUT, ...areas.filter((b) => b !== a).map((b) => b.path)].map(real));
     const { files, counted, unreadable: bad, hidden } = await walk(a.path, cfg, others);
     const total = files.reduce((x, f) => x + f.bytes, 0), n = [...counted.values()].reduce((x, c) => x + c.n, 0);
     listed += files.length; program += n; unreadable += bad.length;

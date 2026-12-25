@@ -130,3 +130,15 @@ test('prints a crontab line', { skip: process.platform === 'win32' && 'Windows u
   assert.match(t.cmd('schedule', '--at', '07:05').text, /^5 7 \* \* \* '/m);
   t.end();
 });
+
+test('recognises its own folder when reached through a linked folder', () => {
+  const t = setup({ 'a.txt': 'x' }, (c, { dir }) => { c.areas = [{ name: 'My Files', path: dir }]; });
+  const link = t.dir + ' link';
+  fs.symlinkSync(t.dir, link, 'junction');
+  const r = run(path.join(t.out, 'file-map.mjs'), 'scan', '--out', path.join(link, 'the map'));
+  assert.equal(r.code, 0, r.text);
+  assert.match(t.list(), /^My Files\/a\.txt/m);
+  assert.doesNotMatch(t.list(), /the map/);
+  fs.unlinkSync(link);
+  t.end();
+});
